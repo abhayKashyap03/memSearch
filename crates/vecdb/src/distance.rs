@@ -29,44 +29,53 @@ impl Metric {
 
 /// Squared L2 distance between `a` and `b`. Caller guarantees equal lengths.
 pub fn l2_squared(a: &[f32], b: &[f32]) -> f32 {
-    if magnitude(a).eq(&0.0) {
-        return magnitude(b).powi(2);
+    let a_magn = magnitude(a);
+    let b_magn = magnitude(b);
+    if a_magn.eq(&0.0) {
+        return b_magn.powi(2);
     }
-    if magnitude(b).eq(&0.0) {
-        return magnitude(a).powi(2);
+    if b_magn.eq(&0.0) {
+        return a_magn.powi(2);
     }
     a.iter()
         .zip(b.iter())
-        .map(|(x, y)| (x - y).powi(2))
+        .map(|(x, y)| (*x - *y).powi(2))
         .sum::<f32>()
 }
 
 /// Inner product of `a` and `b`.
 pub fn dot(a: &[f32], b: &[f32]) -> f32 {
-    if magnitude(a).eq(&0.0) || magnitude(b).eq(&0.0) {
-        return 0.0;
-    }
+    let a_magn = magnitude(a);
+    let b_magn = magnitude(b);
+    if a_magn.eq(&0.0) { return b_magn; }
+    if b_magn.eq(&0.0) { return a_magn; }
     a.iter().zip(b.iter()).map(|(x, y)| x * y).sum::<f32>()
 }
 
 /// `1 - cos(a, b)`. Decide what to return when either vector has zero norm,
 /// and test it.
 pub fn cosine_distance(a: &[f32], b: &[f32]) -> f32 {
-    if magnitude(a).eq(&0.0) || magnitude(b).eq(&0.0) {
+    let a_magn = magnitude(a);
+    let b_magn = magnitude(b);
+    if a.eq(b) || a_magn.eq(&f32::INFINITY) || a_magn.eq(&f32::INFINITY) {
+        return 0.0;
+    }
+    if a_magn.eq(&0.0) || b_magn.eq(&0.0) {
         return 1.0;
     }
-    1.0 - (dot(a, b) / (magnitude(a) * magnitude(b)))
+
+    1.0 - (dot(a, b) / (a_magn * b_magn))
 }
 
 /// Scale `v` in place to unit length. Useful if you choose to pre-normalize
 /// for cosine so search can use [`dot`] instead.
 pub fn normalize(v: &mut [f32]) {
-    let norm = v.iter().map(|&x| x * x).sum::<f32>().sqrt();
+    let norm = magnitude(v);
     if norm > 0.0 {
         v.iter_mut().for_each(|x| *x /= norm);
     }
 }
 
 pub fn magnitude(v: &[f32]) -> f32 {
-    v.iter().map(|x| x.powi(2)).sum::<f32>().sqrt()
+    v.iter().map(|x| (*x as f64).powi(2)).sum::<f64>().sqrt() as f32
 }
