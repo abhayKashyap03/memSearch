@@ -8,9 +8,11 @@ pub enum VecDbError {
         got: usize,
     },
     NotFound(crate::VectorId),
+    IdAlreadyExists(crate::VectorId),
     Io(std::io::Error),
     /// On-disk data failed a checksum or format check.
     Corrupt(String),
+    ParamError(String),
 }
 
 impl fmt::Display for VecDbError {
