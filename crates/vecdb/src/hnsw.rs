@@ -13,7 +13,9 @@
 //! - entry point tracking
 //! - deletes (tombstones are the easy first version)
 
-use crate::{Metric, SearchResult, VecDbError, VectorId, VectorIndex};
+use std::collections::{HashMap, HashSet};
+
+use crate::{Ordf32, Metric, SearchResult, VecDbError, VectorId, VectorIndex};
 
 /// Tuning knobs. Names follow the paper.
 #[derive(Debug, Clone)]
@@ -34,19 +36,83 @@ pub struct HnswIndex {
     dim: usize,
     metric: Metric,
     config: HnswConfig,
-    // TODO: graph fields.
+    graph: Vec<Vec<Vec<usize>>>,
+    vectors: Vec<f32>,
+    ids: Vec<VectorId>,
+    id2idx: HashMap<VectorId, usize>,
+    entry_point: Option<usize>,
+    // max_level: usize
 }
 
 impl HnswIndex {
     pub fn new(dim: usize, metric: Metric, config: HnswConfig) -> Self {
-        let _ = (dim, metric, config);
-        todo!()
+        HnswIndex {
+            dim: dim,
+            metric: metric,
+            config: config,
+            graph: Vec::new(),
+            vectors: Vec::new(),
+            ids: Vec::new(),
+            id2idx: HashMap::new(),
+            entry_point: Some(0),
+            // max_level: 
+        }
     }
 
     /// Change `ef_search` without rebuilding. Lets `bench` sweep the
     /// recall/latency curve.
     pub fn set_ef_search(&mut self, ef: usize) {
         self.config.ef_search = ef;
+    }
+
+    fn _select_neighbors_simple(&self, mut c: Vec<(usize, Ordf32)>, m: usize) -> Vec<(usize, Ordf32)> {
+        c.sort_by_key(|x| x.1);
+        c.truncate(m);
+        c
+    }
+
+    fn _select_neighbors_heuristic(&self, q: &[f32], c: Vec<(usize, Ordf32)>, m: usize,
+        i_c: usize, extend_candidates: bool, keep_pruned_candidates: bool) -> Vec<(usize, Ordf32)> {
+        let mut r: Vec<(usize, Ordf32)> = Vec::new();
+        let mut w: Vec<(usize, Ordf32)> = c.clone();
+        let mut c_indexes: HashSet<usize> = w.iter().map(|(idx, _)| *idx).collect();
+        if extend_candidates {
+            for e in c {
+                let neighborhood = &self.graph[e.0][i_c];
+                for e_adj in neighborhood {
+                    if c_indexes.insert(*e_adj) {
+                        w.push((*e_adj, Ordf32(self.metric.distance(&q, &self.vectors[(e_adj * self.dim)..((e_adj + 1) * self.dim)]))));
+                        
+                    }
+                }
+            }
+        }
+        w.sort_by_key(|x| x.1);
+
+        let mut w_deleted: Vec<(usize, Ordf32)> = Vec::new();
+
+        for e in w {
+            if r.len() >= m { break; }
+            let e_vec = &self.vectors[(e.0 * self.dim)..((e.0 + 1) * self.dim)];
+            if r.iter().all(|(r_i, _)| Ordf32(self.metric.distance(&self.vectors[(r_i * self.dim)..((r_i + 1) * self.dim)], e_vec)) > e.1) {
+                r.push(e);
+            } else {
+                w_deleted.push(e);
+            }
+        }
+
+        if keep_pruned_candidates {
+            for e in w_deleted {
+                if r.len() >= m { break; }
+                r.push(e);
+            }
+        }
+
+        return r;
+    }
+
+    fn _search_layer() {
+        todo!()
     }
 }
 
