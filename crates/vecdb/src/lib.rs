@@ -21,6 +21,29 @@ pub mod storage;
 pub use distance::Metric;
 pub use error::VecDbError;
 
+#[derive(Debug, Copy, Clone)]
+struct Ordf32(f32);
+
+impl Eq for Ordf32 {}
+
+impl PartialEq for Ordf32 {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == std::cmp::Ordering::Equal
+    }
+}
+
+impl PartialOrd for Ordf32 {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Ordf32 {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.0.total_cmp(&other.0)
+    }
+}
+
 /// Stable identifier for a stored vector. Assigned by the caller, not the index.
 pub type VectorId = u64;
 
