@@ -42,7 +42,6 @@ pub struct HnswIndex {
     ids: Vec<VectorId>,
     id2idx: HashMap<VectorId, usize>,
     entry_point: Option<usize>,
-    // max_level: usize
 }
 
 impl HnswIndex {
@@ -55,8 +54,7 @@ impl HnswIndex {
             vectors: Vec::new(),
             ids: Vec::new(),
             id2idx: HashMap::new(),
-            entry_point: Some(0),
-            // max_level: 
+            entry_point: None,
         }
     }
 
@@ -114,32 +112,32 @@ impl HnswIndex {
 
     fn search_layer(&self, q: &[f32], ep: Vec<usize>, ef: usize, l_c: usize) -> Vec<(usize, Ordf32)> {
         let mut v: HashSet<usize> = HashSet::from_iter(ep.clone());
-        let mut c: BinaryHeap<Reverse<(Ordf32, usize)>> = BinaryHeap::new();
-        let mut w: BinaryHeap<(Ordf32, usize)> = BinaryHeap::new();
+        let mut c: BinaryHeap<Reverse<(usize, Ordf32)>> = BinaryHeap::new();
+        let mut w: BinaryHeap<(usize, Ordf32)> = BinaryHeap::new();
         for e in ep {
             let e_d = Ordf32(self.metric.distance(&self.vectors[(e * self.dim)..((e + 1) * self.dim)], q));
-            c.push(Reverse((e_d, e)));
-            w.push((e_d, e));
+            c.push(Reverse((e, e_d)));
+            w.push((e, e_d));
         }
 
-        while let Some(Reverse((c_d, c_i))) = c.pop() {
-            let f_d = w.peek().unwrap().0;
+        while let Some(Reverse((c_i, c_d))) = c.pop() {
+            let f_d = w.peek().unwrap().1;
             if c_d > f_d { break; }
             let neighborhood = &self.graph[c_i][l_c];
             for e in neighborhood {
                 if v.insert(*e) {
-                    let f2 = w.peek().unwrap().0;
+                    let f2 = w.peek().unwrap().1;
                     let e_d = Ordf32(self.metric.distance(&self.vectors[(*e * self.dim)..((*e + 1) * self.dim)], q));
                     if e_d < f2 || w.len() < ef {
-                        c.push(Reverse((e_d, *e)));
-                        w.push((e_d, *e));
+                        c.push(Reverse((*e, e_d)));
+                        w.push((*e, e_d));
                         if w.len() > ef { w.pop(); }
                     }
                 }
             }
         }
 
-        w.into_iter().map(|(d, i)| (i, d)).collect()
+        w.into_iter().map(|(d, i)| (d, i)).collect()
     }
 }
 
@@ -163,8 +161,28 @@ impl VectorIndex for HnswIndex {
     }
 
     fn search(&self, query: &[f32], k: usize) -> Result<Vec<SearchResult>, VecDbError> {
-        let _ = (query, k);
-        todo!("paper Algorithm 5")
+        if query.len() != self.dim {
+            return Err(VecDbError::DimensionMismatch { expected: self.dim, got: query.len() });
+        }
+
+        let ef = self.config.ef_search.max(k);
+
+        let Some(mut ep) = self.entry_point else { return Ok(Vec::new()); };
+
+        for layer in (1..self.graph[ep].len()).rev() {
+            let w = self.search_layer(query, vec![ep], 1, layer);
+            ep = w[0].0;
+        }
+
+        let mut w = self.search_layer(query, vec![ep], ef, 0);
+        w.sort_by_key(|c| c.1);
+
+        let mut res: Vec<SearchResult> = Vec::new();
+        for c in w.iter().take(k) {
+            res.push(SearchResult { id: self.ids[c.0], distance: (c.1).0 });
+        }
+
+        Ok(res)
     }
 
     fn len(&self) -> usize {
