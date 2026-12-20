@@ -13,7 +13,8 @@
 //! - entry point tracking
 //! - deletes (tombstones are the easy first version)
 
-use std::collections::{HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use crate::{Ordf32, Metric, SearchResult, VecDbError, VectorId, VectorIndex};
 
@@ -65,20 +66,20 @@ impl HnswIndex {
         self.config.ef_search = ef;
     }
 
-    fn _select_neighbors_simple(&self, mut c: Vec<(usize, Ordf32)>, m: usize) -> Vec<(usize, Ordf32)> {
+    fn select_neighbors_simple(&self, mut c: Vec<(usize, Ordf32)>, m: usize) -> Vec<(usize, Ordf32)> {
         c.sort_by_key(|x| x.1);
         c.truncate(m);
         c
     }
 
-    fn _select_neighbors_heuristic(&self, q: &[f32], c: Vec<(usize, Ordf32)>, m: usize,
-        i_c: usize, extend_candidates: bool, keep_pruned_candidates: bool) -> Vec<(usize, Ordf32)> {
+    fn select_neighbors_heuristic(&self, q: &[f32], c: Vec<(usize, Ordf32)>, m: usize,
+        l_c: usize, extend_candidates: bool, keep_pruned_candidates: bool) -> Vec<(usize, Ordf32)> {
         let mut r: Vec<(usize, Ordf32)> = Vec::new();
         let mut w: Vec<(usize, Ordf32)> = c.clone();
         let mut c_indexes: HashSet<usize> = w.iter().map(|(idx, _)| *idx).collect();
         if extend_candidates {
             for e in c {
-                let neighborhood = &self.graph[e.0][i_c];
+                let neighborhood = &self.graph[e.0][l_c];
                 for e_adj in neighborhood {
                     if c_indexes.insert(*e_adj) {
                         w.push((*e_adj, Ordf32(self.metric.distance(&q, &self.vectors[(e_adj * self.dim)..((e_adj + 1) * self.dim)]))));
@@ -111,8 +112,34 @@ impl HnswIndex {
         return r;
     }
 
-    fn _search_layer() {
-        todo!()
+    fn search_layer(&self, q: &[f32], ep: Vec<usize>, ef: usize, l_c: usize) -> Vec<(usize, Ordf32)> {
+        let mut v: HashSet<usize> = HashSet::from_iter(ep.clone());
+        let mut c: BinaryHeap<Reverse<(Ordf32, usize)>> = BinaryHeap::new();
+        let mut w: BinaryHeap<(Ordf32, usize)> = BinaryHeap::new();
+        for e in ep {
+            let e_d = Ordf32(self.metric.distance(&self.vectors[(e * self.dim)..((e + 1) * self.dim)], q));
+            c.push(Reverse((e_d, e)));
+            w.push((e_d, e));
+        }
+
+        while let Some(Reverse((c_d, c_i))) = c.pop() {
+            let f_d = w.peek().unwrap().0;
+            if c_d > f_d { break; }
+            let neighborhood = &self.graph[c_i][l_c];
+            for e in neighborhood {
+                if v.insert(*e) {
+                    let f2 = w.peek().unwrap().0;
+                    let e_d = Ordf32(self.metric.distance(&self.vectors[(*e * self.dim)..((*e + 1) * self.dim)], q));
+                    if e_d < f2 || w.len() < ef {
+                        c.push(Reverse((e_d, *e)));
+                        w.push((e_d, *e));
+                        if w.len() > ef { w.pop(); }
+                    }
+                }
+            }
+        }
+
+        w.into_iter().map(|(d, i)| (i, d)).collect()
     }
 }
 
